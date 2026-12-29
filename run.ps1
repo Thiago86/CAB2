@@ -9,8 +9,22 @@ param([Parameter(Mandatory=$true)][string]$Gdi)
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot; $disc = Join-Path $root "disc"; $out = Join-Path $root "out"; $rc = Join-Path $root "recomp"
 New-Item -ItemType Directory -Force $disc, $out | Out-Null
-$py = (Get-Command python -ErrorAction SilentlyContinue), (Get-Command py -ErrorAction SilentlyContinue) | Where-Object { $_ } | Select-Object -First 1
-if (-not $py) { Write-Host "Python 3 nao encontrado no PATH." -ForegroundColor Red; exit 1 }
+# v15zzzh: valida o Python de verdade (o "python.exe" da Microsoft Store em WindowsApps existe no PATH mas NAO e um Python: so abre a loja)
+function Find-Py {
+  $cands = @((Join-Path $root "toolchain\python\python.exe"))
+  foreach ($n in "python","py","python3") { foreach ($c in @(Get-Command $n -All -ErrorAction SilentlyContinue)) { if ($c.Source -and $c.Source -notmatch "\\WindowsApps\\") { $cands += $c.Source } } }
+  foreach ($p in $cands) { if (-not (Test-Path $p)) { continue }
+    try { $o = (& $p -c "import sys;print(sys.version_info[0])" 2>$null | Out-String).Trim(); if ($LASTEXITCODE -eq 0 -and $o -eq "3") { return $p } } catch {} }
+  return $null
+}
+$pyPath = Find-Py
+if (-not $pyPath) {   # nenhum Python 3 real: baixa o portatil para toolchain\ (so python.org) e tenta de novo
+  $gt = Join-Path $root "tools\get_toolchain.ps1"
+  if (Test-Path $gt) { Write-Host "Python 3 nao encontrado: baixando o Python portatil..." -ForegroundColor Yellow
+    try { & powershell -NoProfile -ExecutionPolicy Bypass -File $gt -Dest (Join-Path $root "toolchain") -Only python } catch { Write-Host $_ }
+    $pyPath = Find-Py } }
+if (-not $pyPath) { Write-Host "Python 3 nao encontrado (o atalho da Microsoft Store nao conta). Instale em python.org ou verifique a internet." -ForegroundColor Red; exit 1 }
+$py = [pscustomobject]@{ Source = $pyPath }
 function Py { & $py.Source -I @args; if ($LASTEXITCODE -ne 0) { throw "falhou: python $args" } }
 $track = Join-Path $Gdi "track03.bin"
 if (-not (Test-Path $track)) { Write-Host "track03.bin nao encontrado em $Gdi" -ForegroundColor Red; exit 1 }
